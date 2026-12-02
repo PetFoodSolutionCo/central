@@ -82,6 +82,15 @@ jobs:
                   f.write(plano + "\n")
               print("plano_alcance.txt atualizado")
 
+      # Painel (index.html) e tela de senha (cadeado.html) vêm do próprio repositório, pasta .github/painel:
+      # não têm segredo nenhum (a página publicada já é pública; os dados vão criptografados no dados.enc)
+      # e ficaram grandes demais para os Secrets. Atualizar = subir os dois arquivos de novo nessa pasta.
+      - name: Usar o painel do repositório
+        shell: powershell
+        run: |
+          if (Test-Path .github\painel\index.html) { Copy-Item .github\painel\index.html app\dashboard\index.html -Force; Write-Host 'index.html do repositório' }
+          if (Test-Path .github\painel\cadeado.html) { Copy-Item .github\painel\cadeado.html app\portal\cadeado.html -Force; Write-Host 'cadeado.html do repositório' }
+
       - name: Coletar
         shell: powershell
         working-directory: app
@@ -138,3 +147,4 @@ jobs:
           path: site
       - id: pages
         uses: actions/deploy-pages@v4
+
