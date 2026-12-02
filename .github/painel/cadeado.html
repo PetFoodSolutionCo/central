@@ -1,0 +1,86 @@
+<!-- Tela de senha do link publicado (mesmo esquema da Central da Mundo Pura).
+     Os dados (dados.enc) vão criptografados: PBKDF2-SHA256 (150 mil iterações) + AES-256-CBC + HMAC-SHA256,
+     abertos só no navegador. Sem a senha ninguém lê os números, nem olhando o código da página. -->
+<div id="cadeado" style="position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:16px;color:var(--ink);background:radial-gradient(1200px 600px at 20% 0%, #0b5a66 0%, transparent 60%),linear-gradient(140deg, var(--brand-deep), var(--brand))">
+  <form id="cadForm" style="width:100%;max-width:400px;background:var(--surface);border-radius:20px;padding:32px;box-shadow:0 30px 80px rgba(0,20,24,.45);border-top:4px solid var(--gold)">
+    <div class="logo" style="width:52px;height:52px;border-radius:14px;font-size:15px;margin-bottom:18px">PFS</div>
+    <h1 style="font-size:22px;font-weight:750;letter-spacing:-.4px;margin:0 0 4px">Pet Food Solution <span style="color:var(--gold);font-weight:500">· Marketing</span></h1>
+    <p style="color:var(--ink-2);margin:0 0 22px;font-size:14px">Acesso restrito. Digite a senha para abrir o painel.</p>
+    <label for="cadSenha" style="display:block;font-size:11px;color:var(--ink-2);font-weight:600;text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px">Senha</label>
+    <input id="cadSenha" type="password" autocomplete="current-password" required style="width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--axis);background:var(--sunken);color:var(--ink);font:inherit;font-size:15px">
+    <label style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:13px;color:var(--ink-2)"><input id="cadLembrar" type="checkbox"> Lembrar neste aparelho</label>
+    <button id="cadBotao" type="submit" style="width:100%;margin-top:18px;padding:12px;border:0;border-radius:12px;background:linear-gradient(120deg, var(--brand-deep), var(--brand));color:#fff;font-weight:650;font-size:15px">Entrar</button>
+    <div id="cadErro" style="color:var(--critical);font-size:13px;margin-top:12px" hidden></div>
+  </form>
+</div>
+<script>
+(function () {
+  'use strict';
+  let senha = null;
+
+  async function baixar() {
+    const r = await fetch('dados.enc?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('Não consegui baixar os dados (' + r.status + ').');
+    return new Uint8Array(await r.arrayBuffer());
+  }
+
+  // formato: "PF1" + sal(16) + iv(16) + hmac(32) + cifra (gzip do JSON)
+  async function abrir(s, b) {
+    if (b[0] !== 0x50 || b[1] !== 0x46 || b[2] !== 0x31) throw new Error('Arquivo de dados inválido.');
+    const sal = b.slice(3, 19), iv = b.slice(19, 35), mac = b.slice(35, 67), cifra = b.slice(67);
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(s), 'PBKDF2', false, ['deriveBits']);
+    const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: sal, iterations: 150000, hash: 'SHA-256' }, base, 512));
+    const kAes = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-CBC', false, ['decrypt']);
+    const kMac = await crypto.subtle.importKey('raw', bits.slice(32), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+    const assinado = new Uint8Array(sal.length + iv.length + cifra.length);
+    assinado.set(sal, 0); assinado.set(iv, sal.length); assinado.set(cifra, sal.length + iv.length);
+    if (!(await crypto.subtle.verify('HMAC', kMac, mac, assinado))) throw new Error('senha');
+    const plano = await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, kAes, cifra);
+    const texto = await new Response(new Blob([plano]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    return JSON.parse(texto);
+  }
+
+  function botaoSair() {
+    const sair = document.createElement('button');
+    sair.textContent = 'Sair';
+    sair.title = 'Sair e esquecer a senha neste aparelho';
+    sair.onclick = () => { try { localStorage.removeItem('pfs-link-senha'); } catch (e) {} location.reload(); };
+    sair.className = 'btn ghost';
+    // Painel antigo: header .bar; painel novo (dez/2026): header.top .actions. Sem lugar, não trava a abertura.
+    const lugar = document.querySelector('header.top .actions') || document.querySelector('header .bar') || document.querySelector('header');
+    if (lugar) lugar.appendChild(sair);
+  }
+
+  async function entrar(s, lembrar) {
+    const erro = document.getElementById('cadErro'), botao = document.getElementById('cadBotao');
+    erro.hidden = true; botao.disabled = true; botao.textContent = 'Abrindo…';
+    try {
+      const dados = await abrir(s, await baixar());
+      senha = s;
+      try { if (lembrar) localStorage.setItem('pfs-link-senha', s); } catch (e) {}
+      document.getElementById('cadeado').remove();
+      botaoSair();
+      window.atualizarPortal(dados);
+      setInterval(atualizar, 5 * 60000);
+    } catch (e) {
+      erro.textContent = e.message === 'senha' ? 'Senha incorreta.' : e.message;
+      erro.hidden = false;
+      try { localStorage.removeItem('pfs-link-senha'); } catch (x) {}
+    } finally {
+      botao.disabled = false; botao.textContent = 'Entrar';
+    }
+  }
+
+  async function atualizar() {
+    try { window.atualizarPortal(await abrir(senha, await baixar())); } catch (e) { /* tenta de novo no próximo ciclo */ }
+  }
+
+  document.getElementById('cadForm').addEventListener('submit', e => {
+    e.preventDefault();
+    entrar(document.getElementById('cadSenha').value, document.getElementById('cadLembrar').checked);
+  });
+  let guardada = null;
+  try { guardada = localStorage.getItem('pfs-link-senha'); } catch (e) {}
+  if (guardada) entrar(guardada, true); else document.getElementById('cadSenha').focus();
+})();
+</script>
