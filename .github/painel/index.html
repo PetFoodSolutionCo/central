@@ -1476,6 +1476,9 @@ R.site = () => {
         (G.pages || []).map(r => ({ pg: r.keys[0].replace(/^https?:\/\/[^/]+/, ""), clicks: r.clicks, impressions: r.impressions, position: r.position })))}</div></div>`;
     later(() => lines($("#ch-gsc-daily"), gd.map(r => r.date.split("-").reverse().slice(0, 2).join("/")),
       [{ label: "Cliques", borderColor: css("--s1"), data: gd.map(r => r.c) }], gd.map(r => r.date)));
+  } else if (G && !G.error) {
+    // Ligado, mas o Google ainda está processando (propriedade verificada em 03/12/2026).
+    h += `<h3 class="sec">Busca orgânica no Google (Search Console)</h3><div class="grid"><div class="card c12"><p style="margin:0;color:var(--ink-2)">Search Console conectado. O Google ainda está processando os primeiros dados do site; eles aparecem aqui sozinhos em 1 a 2 dias.</p></div></div>`;
   }
   return h;
 };
