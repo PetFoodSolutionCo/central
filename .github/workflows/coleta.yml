@@ -109,7 +109,11 @@ jobs:
 
       - name: Montar a página
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File app\publicar.ps1 -Nuvem
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File app\publicar.ps1 -Nuvem
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Política de privacidade pública do app OAuth "PFS Dashboard" (Google Cloud, conta marketing@).
+          if (Test-Path .github\painel\privacidade.html) { Copy-Item .github\painel\privacidade.html app\site\privacidade.html -Force }
 
       - name: Salvar histórico
         shell: powershell
