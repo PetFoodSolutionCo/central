@@ -387,6 +387,7 @@ section.tab.on .grid > *:nth-child(n+8) { animation-delay: .35s; }
 .drawer.open .msg { animation: rise .35s ease-out both; }
 .modal.open .box { animation: rise .3s cubic-bezier(.2,.7,.2,1) both; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+h3.sec { margin: 26px 0 10px; font-size: 15px; letter-spacing: -.1px; }
 .gm-cfg { margin-top: 12px; font-size: 13px; } .gm-cfg summary { color: var(--accent); font-weight: 550; }
 /* ---------- mídia por objetivo ---------- */
 .objs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
@@ -663,8 +664,8 @@ const NEEDS = {
   parceiros_instagram: "token da Meta (marcações, collabs e Business Discovery) para ler os posts e perfis dos parceiros",
   meta_ads: "token da Meta com ads_read e o ID da conta de anúncios",
   google_ads: "script do Google Ads instalado e a planilha que ele preenche",
-  ga4: "acesso de leitor ao GA4 para a conta de serviço",
-  search_console: "acesso ao Search Console para a conta de serviço",
+  ga4: "o script \"PFS Dashboard - GA4\" (conta marketing@) exportar para a planilha",
+  search_console: "o mesmo script exportar o Search Console (conta marketing@ autorizada)",
   pagespeed: "chave gratuita da API PageSpeed Insights",
   site_no_ar: "URL do site no .env",
   prospeccao: "token da Meta (Business Discovery) para avaliar os candidatos a parceiro; roda na coleta completa das 6h",
@@ -1458,8 +1459,24 @@ R.site = () => {
       bars($("#ch-s-src"), src.map(x => x[0]), src.map(x => x[1]), { horizontal: true, label: "Sessões" });
     });
   }
-  if (S.gsc) h += `<div class="card"><h3>Buscas no Google (Search Console)</h3>${sortableTable("t-gsc", [["Busca", "q"], ["Cliques", "clicks", { num: 1 }], ["Impressões", "impressions", { num: 1 }], ["Posição", "position", { num: 1, render: r => fmt(r.position, 1) }]],
-    S.gsc.queries.map(r => ({ q: r.keys[0], clicks: r.clicks, impressions: r.impressions, position: r.position })))}</div>`;
+  const G = S.gsc;
+  if (G && (G.daily || []).length) {
+    // Search Console (propriedade /br/): cliques e aparições na busca orgânica do Google, ~3 dias de atraso.
+    const gd = G.daily.map(r => ({ date: r.keys[0], c: +r.clicks, i: +r.impressions, p: +r.position })).filter(r => inPeriod(r.date)).sort((a, b) => a.date.localeCompare(b.date));
+    const cl = sum(gd, r => r.c), im = sum(gd, r => r.i), pos = im ? sum(gd, r => r.p * r.i) / im : null;
+    h += `<h3 class="sec">Busca orgânica no Google (Search Console)</h3><div class="grid">
+      ${kpi("Cliques vindos do Google", fmt(cl), "busca orgânica, sem anúncios")}
+      ${kpi("Aparições nas buscas", fmt(im), "impressões")}
+      ${kpi("Taxa de clique", im ? pct(cl / im, 1) : "—", "cliques ÷ aparições")}
+      ${kpi("Posição média", pos ? fmt(pos, 1) : "—", "quanto menor, melhor")}</div>
+      <div class="grid"><div class="card c12"><h3>Cliques vindos do Google por dia</h3><div class="chart" id="ch-gsc-daily"></div></div>
+      <div class="card c6"><h3>O que as pessoas buscaram</h3>${sortableTable("t-gsc", [["Busca", "q"], ["Cliques", "clicks", { num: 1, render: r => fmt(r.clicks) }], ["Aparições", "impressions", { num: 1, render: r => fmt(r.impressions) }], ["Posição", "position", { num: 1, render: r => fmt(r.position, 1) }]],
+        (G.queries || []).map(r => ({ q: r.keys[0], clicks: r.clicks, impressions: r.impressions, position: r.position })))}</div>
+      <div class="card c6"><h3>Páginas que mais aparecem no Google</h3>${sortableTable("t-gsc-p", [["Página", "pg"], ["Cliques", "clicks", { num: 1, render: r => fmt(r.clicks) }], ["Aparições", "impressions", { num: 1, render: r => fmt(r.impressions) }], ["Posição", "position", { num: 1, render: r => fmt(r.position, 1) }]],
+        (G.pages || []).map(r => ({ pg: r.keys[0].replace(/^https?:\/\/[^/]+/, ""), clicks: r.clicks, impressions: r.impressions, position: r.position })))}</div></div>`;
+    later(() => lines($("#ch-gsc-daily"), gd.map(r => r.date.split("-").reverse().slice(0, 2).join("/")),
+      [{ label: "Cliques", borderColor: css("--s1"), data: gd.map(r => r.c) }], gd.map(r => r.date)));
+  }
   return h;
 };
 
