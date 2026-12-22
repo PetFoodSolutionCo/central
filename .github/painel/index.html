@@ -3109,8 +3109,13 @@ function leafletEngine() {
 // bolha com a contagem; marcador individual só para os de posição exata. Calor ponderado pela contagem.
 const loadCss = href => { if (document.querySelector(`link[href="${href}"]`)) return; const l = document.createElement("link"); l.rel = "stylesheet"; l.href = href; document.head.appendChild(l); };
 let psPromise = null, psSemArquivo = false;
+// No link publicado os arquivos do mapa vão criptografados; a chave (D.mapa_chave) só existe dentro do dados.enc, que
+// a senha do link abre. window.pfsAbrir vem da tela de senha (portal/cadeado.html).
+const mapaFechado = nome => fetch(`${nome}?t=${encodeURIComponent(D.petshops_sp?.gerado_em || "")}`).then(r => { if (!r.ok) throw new Error("O arquivo do mapa não carregou (" + r.status + ")."); return r.arrayBuffer(); }).then(b => window.pfsAbrir(D.mapa_chave, new Uint8Array(b)));
+const temMapaFechado = () => !!(D.mapa_chave && window.pfsAbrir);
 function loadPetshops() {
   if (window.PFS_PETSHOPS) return Promise.resolve(window.PFS_PETSHOPS);
+  if (temMapaFechado()) return psPromise ||= mapaFechado("mapa.enc").then(P => window.PFS_PETSHOPS = P).catch(e => { psPromise = null; throw e; });
   return psPromise ||= loadScript(`petshops.js?t=${encodeURIComponent(D.petshops_sp?.gerado_em || D.generated_at || "")}`).then(() => window.PFS_PETSHOPS)
     .catch(e => { psPromise = null; throw new Error("O arquivo dos pet shops (petshops.js) não carregou."); });
 }
@@ -3120,6 +3125,7 @@ let psInfoPromise = null;
 function loadPetshopsInfo(P) {
   if (window.PFS_PETSHOPS_INFO) return Promise.resolve(window.PFS_PETSHOPS_INFO);
   if (!P?.info) return Promise.resolve(null);
+  if (temMapaFechado()) return psInfoPromise ||= mapaFechado("mapa_info.enc").then(I => window.PFS_PETSHOPS_INFO = I).catch(e => { psInfoPromise = null; throw new Error("A lista de endereços não carregou. Tente de novo."); });
   return psInfoPromise ||= loadScript(`${String(P.info).replace(/[^\w.\-]/g, "")}?t=${encodeURIComponent(P.gerado_em || "")}`).then(() => window.PFS_PETSHOPS_INFO || null)
     .catch(() => { psInfoPromise = null; throw new Error("O arquivo de endereços (" + P.info + ") não carregou."); });
 }
@@ -3253,7 +3259,7 @@ R.mapa = () => {
   const S = D.petshops_sp;
   if (!S) return R.mapaOld();
   if (psSemArquivo) return `<p class="missing">O mapa completo (${fmt(S.total)} pontos) não veio nesta versão do painel. Este é o mapa anterior.</p>` + R.mapaOld();
-  let h = `<h2>Mapa · pet shops do estado de São Paulo</h2>`;
+  let h = `<h2>Mapa · pet shops, veterinárias e agropecuárias de São Paulo</h2>`;
   if (!window.L) return h + `<div class="empty">O mapa precisa de internet (a biblioteca de mapas não carregou).</div>`;
   const noSale = !S.vende && !S.nao_vende;
   if (noSale) psState.cor = "tipo";
@@ -3262,7 +3268,7 @@ R.mapa = () => {
     ${noSale ? `Ainda não dá para dizer onde a PFS vende: falta a lista de clientes (o TOTVS não está ligado).` : ""}</p>`;
   const pen = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20c3-1 4-4 7-4s3 3 6 2 3-6 1-9-7-4-10-2-5 7-4 9"/></svg>`;
   h += `<div class="mapa">
-    <div class="mapa-palco"><div id="map" aria-label="Mapa dos pet shops"></div>
+    <div class="mapa-palco"><div id="map" aria-label="Mapa dos estabelecimentos"></div>
       <div class="mapa-barra"><button class="btn primary" id="ps-riscar" aria-pressed="false" title="Segure o botão do mouse (ou o dedo) e risque em volta da área">${pen}<span>Riscar área</span></button>
         <button class="btn" id="ps-heat" aria-pressed="false">Mapa de calor</button>
         <button class="btn" id="ps-clear" hidden>Apagar área</button></div>
@@ -3270,7 +3276,7 @@ R.mapa = () => {
       <div class="mapa-dica" id="ps-dica" role="status">Segure o botão do mouse (ou o dedo) e risque em volta da área. Solte para fechar.</div>
       <div class="map-busy" id="ps-busy">Carregando ${fmt(S.total)} pontos…</div></div>
     <aside class="mapa-lado" aria-label="Filtros e resultado do mapa">
-      <section id="ps-area"><h4>Área riscada</h4><p class="ps-vazio">Clique em <b>Riscar área</b> e risque em volta da região: aqui aparecem quantos pet shops há dentro, por tipo, e a lista para baixar.</p></section>
+      <section id="ps-area"><h4>Área riscada</h4><p class="ps-vazio">Clique em <b>Riscar área</b> e risque em volta da região: aqui aparecem quantos estabelecimentos há dentro, por tipo, e a lista para baixar.</p></section>
       <section><h4>Tipos <small id="ps-tipos-n"></small></h4><div class="ps-tipos" id="ps-types"></div></section>
       <section><h4>Município</h4><select id="ps-mun" aria-label="Município"><option value="">Todo o estado</option></select></section>
       <section><h4>Como ler</h4><ul class="ps-leg">
@@ -3283,7 +3289,7 @@ R.mapa = () => {
     </aside></div>
     <div class="card" id="ps-lista" hidden></div>
     <div class="grid"><div class="card c12"><h3>Contagem por município</h3><div id="ps-mun-table"></div></div></div>
-    <p class="missing" style="font-size:12px">Tipos: "Pet shop/ração" = CNAE 4789-0/04 (comércio de artigos e alimentos para animais), em qualquer posição do cadastro, inclusive veterinárias que também vendem ração; "Banho e tosa" = 9609-2/08 sem o 4789; "Veterinária" = 7500-1/00 sem o 4789; "Agropecuária" vem só do OpenStreetMap. A Receita não informa se a empresa é MEI neste arquivo. Base gerada em ${S.gerado_em ? esc(String(S.gerado_em).slice(0, 10).split("-").reverse().join("/")) : "—"}.</p>`;
+    <p class="missing" style="font-size:12px">São todos os estabelecimentos ativos no cadastro, comprem ou não da PFS. Tipo pela atividade principal (CNAE): "Pet shop/ração" = 4789-0/04, inclusive como atividade secundária; "Banho e tosa" = 9609-2/08; "Veterinária" = 7500-1/00; "Agropecuária" = insumos agropecuários, medicamentos veterinários, ração no atacado, ou loja com nome de agropecuária. Fazendas ficam de fora. A Receita não informa se a empresa é MEI neste arquivo. Base gerada em ${S.gerado_em ? esc(String(S.gerado_em).slice(0, 10).split("-").reverse().join("/")) : "—"}.</p>`;
   later(async () => {
     const g = generation;
     let P;
@@ -3369,7 +3375,7 @@ R.mapa = () => {
       const showList = I => {
         const lim = 500, rows = ids.slice(0, lim);
         $("#ps-lista").hidden = false;
-        $("#ps-lista").innerHTML = `<h3>Pet shops dentro da área riscada (${fmt(ids.length)})</h3>
+        $("#ps-lista").innerHTML = `<h3>Estabelecimentos dentro da área riscada (${fmt(ids.length)})</h3>
           ${ids.length ? `<div class="scroll" style="max-height:440px"><table><thead><tr><th>Nome</th><th>Endereço</th><th>CEP</th><th>Tipo</th><th>Município</th><th>Posição</th></tr></thead><tbody>${rows.map(i => `<tr><td>${esc(P.n[i] || "sem nome no cadastro")}</td><td>${addrOf(I, i) ? esc(addrOf(I, i)) : '<span class="missing">não informado na base</span>'}</td><td style="white-space:nowrap">${cepOf(I, i) ? esc(cepOf(I, i)) : '<span class="missing">—</span>'}</td><td>${esc(P.tipos[P.t[i]])}</td><td>${esc(P.mun[P.m[i]][0])}</td><td><span class="ps-prec ${PREC_TAG[Q.prec[i]]}">${esc(Q.prec[i] === 2 ? "município" : PREC_LETRA[Q.letra(i)].replace(" (OpenStreetMap)", ""))}</span></td></tr>`).join("")}</tbody></table></div>
           ${ids.length > lim ? `<p class="chart-note">Mostrando ${fmt(lim)} de ${fmt(ids.length)}; a lista completa está no CSV.</p>` : ""}` : '<p class="ps-vazio">Nenhum estabelecimento dentro da área com os filtros atuais.</p>'}
           ${I ? "" : '<p class="chart-note">O arquivo de endereços ainda não existe nesta base: endereço e CEP aparecem quando a coleta gerar o petshops_info.js.</p>'}`;
@@ -3381,13 +3387,13 @@ R.mapa = () => {
         // Célula que começa com = + - @ ganha um apóstrofo: o Excel não executa como fórmula.
         const cell = x => { let s = String(x ?? ""); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
         const csv = "\ufeff" + lines.map(l => l.map(cell).join(";")).join("\r\n");
-        download(`petshops_area_${todayIso()}.csv`, csv, "text/csv");
+        download(`estabelecimentos_area_${todayIso()}.csv`, csv, "text/csv");
       });
       if (!area) area = L.polygon(poly, { color: css("--grao") || "#b3933e", weight: 2, dashArray: "6 4", fillColor: css("--grao") || "#b3933e", fillOpacity: 0.08, interactive: false }).addTo(map);
     };
     const clearArea = () => { if (area) map.removeLayer(area); area = null; psState.sel = null; selFlag = null; selCount = 0; window.__psSel = null; layer.invalidate();
       $("#ps-clear").hidden = true; $("#ps-lista").hidden = true;
-      $("#ps-area").innerHTML = `<h4>Área riscada</h4><p class="ps-vazio">Clique em <b>Riscar área</b> e risque em volta da região: aqui aparecem quantos pet shops há dentro, por tipo, e a lista para baixar.</p>`; };
+      $("#ps-area").innerHTML = `<h4>Área riscada</h4><p class="ps-vazio">Clique em <b>Riscar área</b> e risque em volta da região: aqui aparecem quantos estabelecimentos há dentro, por tipo, e a lista para baixar.</p>`; };
     // ---------- laço à mão livre: segura, risca, solta e a área fecha sozinha ----------
     const box = map.getContainer(), btn = $("#ps-riscar"), dica = $("#ps-dica");
     let drawing = false, stroke = null, pts = null, justDrew = 0;
@@ -4336,7 +4342,7 @@ const DONOW = {
     return [{ t: d.text, sec: "O que fazer" }, ...(D.reach_plan.next?.decision?.startsWith("segurar") ? [{ info: 1, t: "O boleto não sobe agora: o custo por pessoa alcançada ficou acima do limite combinado" }] : [])]; },
   mapa: () => { const M = D.petshops_sp;
     if (!M || psSemArquivo) return D.map_sp?.stores?.length ? [{ info: 1, t: "Lojas na base deste mapa (as veterinárias começam escondidas)", v: fmt(D.map_sp.stores.length) }] : [];
-    return [{ info: 1, t: "Pet shops, veterinárias e lojas de ração no estado", v: fmt(M.total) }, M.vende ? { info: 1, t: "Onde a PFS já vende", v: fmt(M.vende) }
+    return [{ info: 1, t: "Pet shops, veterinárias, agropecuárias e banho e tosa no estado", v: fmt(M.total) }, M.vende ? { info: 1, t: "Onde a PFS já vende", v: fmt(M.vende) }
       : { info: 1, t: "Ninguém aparece como cliente ainda: falta a lista de clientes (o TOTVS não está ligado)" }]; },
 };
 const doNowFor = id => { try { const f = DONOW[id]; return f ? doNow(f(), id === "mapa" ? "O mapa ainda não tem a base de pet shops." : "") : ""; } catch (e) { console.error(e); return ""; } };
@@ -4441,6 +4447,30 @@ function tabHead(sec, id) {
   if (h2) { let nx = head.nextElementSibling; while (nx && (nx === dec || nx.matches("p.lead"))) { const k = nx.nextElementSibling; if (nx !== dec) main.appendChild(nx); nx = k; } }
   if (dec) head.appendChild(dec); else head.classList.add("solo");
 }
+// Entrada animada: completa ao abrir o painel, curta ao trocar de aba. Trocar filtro ou chegar dado novo não anima.
+// Só posição e opacidade (os números já nascem certos) e nada com "reduzir movimento" ligado no aparelho.
+let entradaDe = null;
+function entrada() {
+  const primeira = entradaDe === null; if (entradaDe === current) return; entradaDe = current;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !document.body.animate) return;
+  const ease = "cubic-bezier(.2,.8,.2,1)", sec = $("#main > section.tab"); if (!sec) return;
+  const sobe = (el, delay, y, duration) => el.animate([{ opacity: 0, transform: `translateY(${y}px)` }, { opacity: 1, transform: "none" }], { duration, delay, easing: ease, fill: "backwards" });
+  if (primeira) {
+    const desk = innerWidth > 900, de = (el, x, y, delay) => el && el.animate([{ opacity: 0, transform: `translate(${x}px, ${y}px)` }, { opacity: 1, transform: "none" }], { duration: 700, delay, easing: ease, fill: "backwards" });
+    if (desk) { de($(".side"), -36, 0, 0); document.querySelectorAll("#tabs button, #tabs .grp").forEach((b, i) => de(b, -14, 0, 120 + i * 24)); } else de($("#bnav"), 0, 40, 260);
+    de($(".top"), 0, -28, 80);
+    document.body.animate([{ opacity: 0, transform: "scale(1.25)" }, { opacity: 1, transform: "none" }], { duration: 1600, easing: "ease-out", pseudoElement: "::before" });
+  }
+  sec.style.animation = "none";
+  // Só o que está à vista, de cima para baixo e da esquerda para a direita; blocos dentro de outro animado não repetem.
+  const vistos = [], lista = [...sec.querySelectorAll(".tab-head > *, h2, p.lead, .card, .trend, .toolbar, .mapa")].filter(el => {
+    const r = el.getBoundingClientRect(); if (!r.width || r.top > innerHeight * 1.05 || vistos.some(v => v.contains(el))) return false; vistos.push(el); return true; })
+    .map(el => [el, el.getBoundingClientRect()]).sort((a, b) => Math.round((a[1].top - b[1].top) / 40) || a[1].left - b[1].left);
+  const passo = primeira ? 65 : 28, ini = primeira ? 180 : 0;
+  lista.forEach(([el], i) => sobe(el, ini + Math.min(i, 12) * passo, primeira ? 34 : 14, primeira ? 720 : 340));
+  // As tarefas de "O que fazer agora" chegam uma a uma dentro do quadro.
+  if (primeira) sec.querySelectorAll(".card.decision li").forEach((li, i) => sobe(li, ini + 330 + i * 110, 18, 560));
+}
 function render() {
   generation++;
   charts.splice(0).forEach(c => c.destroy());
@@ -4475,6 +4505,7 @@ function render() {
   renderBnav(); sourcesButton(); setTopH();
   { const on = $("#tabs .on"), box = $("#tabs"); if (on && box.scrollHeight > box.clientHeight) { const a = on.getBoundingClientRect(), b = box.getBoundingClientRect(); if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += a.top - b.top - box.clientHeight / 2; } }
   const id = current; setTimeout(() => { if ($("#main > section.tab")) enhance(id); }, 60);
+  entrada();
 }
 function saveFilters() { try { localStorage.setItem("pfs-filters", JSON.stringify({ period: $("#period").value, mode })); } catch (e) {} }
 function stamp() {

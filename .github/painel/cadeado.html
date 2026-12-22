@@ -40,6 +40,8 @@
     return JSON.parse(texto);
   }
 
+  window.pfsAbrir = abrir; // o mapa completo usa o mesmo formato, com a chave que vem dentro dos dados
+
   function botaoSair() {
     const sair = document.createElement('button');
     sair.textContent = 'Sair';
